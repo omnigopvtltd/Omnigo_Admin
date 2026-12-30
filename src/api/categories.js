@@ -1,17 +1,27 @@
 import { axiosClient } from "./axiosClient";
 
-export async function getCategories() {
+export async function getCategories({ status, search, page, limit } = {}) {
   try {
-    const { data } = await axiosClient.get("/categories");
+    const params = {};
+    if (status && status !== "all") params.status = status;
+    if (search && search.trim()) params.search = search.trim();
+    if (page !== undefined) params.page = page;
+    if (limit !== undefined) params.limit = limit;
 
-    console.log("API RESPONSE DATA:", data.data);
-    return data.data;
+    const { data } = await axiosClient.get("/categories", { params });
+
+    return {
+      categories: data.data ?? [],
+      total: data.total ?? data.count ?? (data.data?.length ?? 0),
+      page: data.page ?? 1,
+      totalPages: data.totalPages ?? 1,
+    };
   } catch (error) {
     console.error(
       "API CALL FAILED:",
       error.response ? error.response.data : error.message,
     );
-    throw error; 
+    throw error;
   }
 }
 

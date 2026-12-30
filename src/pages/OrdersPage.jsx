@@ -48,7 +48,12 @@ const columns = [
       <span className="font-medium text-foreground">{i.getValue()}</span>
     ),
   },
-  { accessorKey: "_id", header: "Customer" },
+  {
+    id: "customer",
+    header: "Customer",
+    accessorFn: (row) =>
+      row.userId?.name || row.address?.phone || row._id || "-",
+  },
   // { accessorKey: "restaurant", header: "Restaurant" },
   // { accessorKey: "riderId", header: "Rider" },
   {
@@ -93,16 +98,24 @@ const columns = [
 export default function OrdersPage() {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
-  const { data: orders, isLoading, isFetching } = useOrders({ status, search });
+  const [page, setPage] = useState(1);
+  const { data: ordersRes, isLoading, isFetching } = useOrders({
+    status,
+    search,
+    page,
+    limit: 10,
+  });
 
-  const data = useMemo(() => orders ?? [], [orders]);
+  const data = useMemo(
+    () => ordersRes?.orders ?? (Array.isArray(ordersRes) ? ordersRes : []),
+    [ordersRes],
+  );
+  const hasActiveFilters = status !== "all" || search.trim() !== "";
 
   const table = useReactTable({
     data,
     columns,
     getCoreRowModel: getCoreRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
-    initialState: { pagination: { pageSize: 10 } },
   });
 
   return (
@@ -113,7 +126,10 @@ export default function OrdersPage() {
           {FILTERS.map((f) => (
             <button
               key={f.value}
-              onClick={() => setStatus(f.value)}
+              onClick={() => {
+                setStatus(f.value);
+                setPage(1);
+              }}
               className={cn(
                 "whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors",
                 status === f.value
@@ -126,14 +142,31 @@ export default function OrdersPage() {
           ))}
         </div>
 
-        <div className="relative w-full sm:w-64">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="Search order, customer…"
-            className="pl-9"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+        <div className="flex gap-2">
+          <div className="relative w-full sm:w-64">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              placeholder="Search order, customer…"
+              className="pl-9"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+            />
+          </div>
+          {hasActiveFilters && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                setStatus("all");
+                setSearch("");
+                setPage(1);
+              }}
+            >
+              Clear Filters
+            </Button>
+          )}
         </div>
       </div>
 
@@ -191,23 +224,23 @@ export default function OrdersPage() {
 
               <div className="flex items-center justify-between border-t border-border px-5 py-3.5">
                 <p className="text-xs text-muted-foreground">
-                  Page {table.getState().pagination.pageIndex + 1} of{" "}
-                  {table.getPageCount()} · {data.length} orders
+                  Page {ordersRes?.page ?? 1} of {ordersRes?.totalPages ?? 1} ·{" "}
+                  {ordersRes?.total ?? data.length} orders
                 </p>
                 <div className="flex gap-2">
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => table.previousPage()}
-                    disabled={!table.getCanPreviousPage()}
+                    onClick={() => setPage((p) => p - 1)}
+                    disabled={page <= 1}
                   >
                     <ChevronLeft className="h-4 w-4" /> Prev
                   </Button>
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => table.nextPage()}
-                    disabled={!table.getCanNextPage()}
+                    onClick={() => setPage((p) => p + 1)}
+                    disabled={page >= (ordersRes?.totalPages ?? 1)}
                   >
                     Next <ChevronRight className="h-4 w-4" />
                   </Button>

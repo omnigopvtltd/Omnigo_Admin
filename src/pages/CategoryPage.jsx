@@ -59,14 +59,22 @@ export default function CategoriesPage() {
   const [editing, setEditing] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
 
+  const [formError, setFormError] = useState("");
+
   const { data, isLoading, isFetching } = useCategories({
     status,
     search,
     page,
     limit: 8,
   });
-  const categories = data ?? [];
-  console.log(categories);
+  const categories = data?.categories ?? [];
+  const hasActiveFilters = status !== "all" || search.trim() !== "";
+
+  function resetFilters() {
+    setStatus("all");
+    setSearch("");
+    setPage(1);
+  }
 
   const createMutation = useCreateCategory();
   const updateMutation = useUpdateCategory();
@@ -182,7 +190,9 @@ export default function CategoriesPage() {
                 onClick={() =>
                   updateMutation.mutate({
                     id: cat._id,
-                    status: cat.status === "active" ? "inactive" : "active",
+                    payload: {
+                      status: cat.status === "active" ? "inactive" : "active",
+                    },
                   })
                 }
               >
@@ -224,15 +234,22 @@ export default function CategoriesPage() {
   });
 
   function handleFormSubmit(payload) {
+    setFormError("");
+    const onError = (err) => {
+      setFormError(
+        err?.response?.data?.message || err?.message || "Failed to save category",
+      );
+    };
     if (editing) {
       updateMutation.mutate(
         { id: editing._id, payload },
-        { onSuccess: () => setFormOpen(false) },
+        { onSuccess: () => setFormOpen(false), onError },
       );
     } else {
-      console.log(payload);
-
-      createMutation.mutate(payload, { onSuccess: () => setFormOpen(false) });
+      createMutation.mutate(payload, {
+        onSuccess: () => setFormOpen(false),
+        onError,
+      });
     }
   }
 
@@ -273,9 +290,15 @@ export default function CategoriesPage() {
               }}
             />
           </div>
+          {hasActiveFilters && (
+            <Button variant="outline" onClick={resetFilters}>
+              Clear Filters
+            </Button>
+          )}
           <Button
             className="bg-navy"
             onClick={() => {
+              setFormError("");
               setEditing(null);
               setFormOpen(true);
             }}
@@ -284,6 +307,12 @@ export default function CategoriesPage() {
           </Button>
         </div>
       </div>
+
+      {formError && (
+        <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-sm text-destructive">
+          {formError}
+        </div>
+      )}
 
       {/* Main Table Container */}
       <Card>

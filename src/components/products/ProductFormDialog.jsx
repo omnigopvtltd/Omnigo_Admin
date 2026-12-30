@@ -196,8 +196,7 @@ const { data: vendorData, isLoading, error } = useVendors({
   const { data: categoryData } = useCategories({ limit: 100 });
 
   const vendors = vendorData?.vendors ?? [];
-  const categories = categoryData ?? [];
-  console.log(categories, categoryData);
+  const categories = categoryData?.categories ?? (Array.isArray(categoryData) ? categoryData : []);
 
 
   const {
@@ -227,6 +226,17 @@ const { data: vendorData, isLoading, error } = useVendors({
 
   const isVeg = watch("isVeg");
   const isAvailable = watch("isAvailable");
+  const selectedCategory = watch("category");
+
+  const matchedCategory = categories.find((c) => {
+    const cName = (c.categoryName || c.name || "").trim().toLowerCase();
+    const cSlug = (c.categorySlug || c.slug || "").trim().toLowerCase();
+    const target = (selectedCategory || "").trim().toLowerCase();
+    return target && (cName === target || cSlug === target);
+  });
+  const availableSubcategories = matchedCategory?.subCategories ?? [];
+
+  const categoryField = register("category");
 
   useEffect(() => {
     reset(toFormValues(product));
@@ -391,13 +401,17 @@ console.log("FormData Entries:", Array.from(formData.entries()), formData); // D
             <div>
               <Label className="mb-2 block font-medium">Category</Label>
               <select
-                {...register("category")}
+                {...categoryField}
+                onChange={(e) => {
+                  categoryField.onChange(e);
+                  setValue("subcategory", "");
+                }}
                 className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <option value="">Select Category...</option>
                 {categories.map((c) => (
-                  <option key={c._id || c.name} value={c.name || c.categoryName}>
-                    {c.name || c.categoryName}
+                  <option key={c._id || c.categoryName || c.name} value={c.categoryName || c.name}>
+                    {c.categoryName || c.name}
                   </option>
                 ))}
               </select>
@@ -409,13 +423,39 @@ console.log("FormData Entries:", Array.from(formData.entries()), formData); // D
             </div>
 
             <div>
-              <Label className="mb-2 block font-medium">
-                Subcategory (Auto-created if new)
-              </Label>
-              <Input
+              <Label className="mb-2 block font-medium">Subcategory</Label>
+              <select
                 {...register("subcategory")}
-                placeholder="e.g. Thin Crust, Cold Drinks"
-              />
+                disabled={!selectedCategory || availableSubcategories.length === 0}
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {!selectedCategory ? (
+                  <option value="">Select a category first</option>
+                ) : availableSubcategories.length === 0 ? (
+                  <option value="">No subcategories available</option>
+                ) : (
+                  <>
+                    <option value="">Select Subcategory...</option>
+                    {availableSubcategories.map((sub, idx) => {
+                      const subName = typeof sub === "string" ? sub : sub.name;
+                      return (
+                        <option key={sub?._id || `${subName}-${idx}`} value={subName}>
+                          {subName}
+                        </option>
+                      );
+                    })}
+                  </>
+                )}
+              </select>
+              {selectedCategory && availableSubcategories.length === 0 && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  No subcategories found for this category. Add them in{" "}
+                  <a href="/categories" className="underline text-navy">
+                    Category Management
+                  </a>
+                  .
+                </p>
+              )}
             </div>
           </div>
 

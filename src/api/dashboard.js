@@ -23,7 +23,6 @@ export async function getRevenueSeries() {
 
 /** GET /dashboard/recent-orders */
 export async function getRecentOrders() {
-  // Real version: const { data } = await axiosClient.get("/dashboard/recent-orders"); return data;
-  const orders = await getOrders();
-  return orders || "23";
+  const res = await getOrders({ page: 1, limit: 6 });
+  return Array.isArray(res) ? res : (res?.orders ?? []);
 }

@@ -6,7 +6,7 @@ import {
 } from "@/api/categories";
 import { useSocket } from "@/hooks/useSocket";
 
-export function useCategories() {
+export function useCategories(params = {}) {
   const queryClient = useQueryClient();
   const { socket, status, connect } = useSocket(null, "/");
 
@@ -18,42 +18,27 @@ export function useCategories() {
   useEffect(() => {
     if (!socket || status !== "connected") return;
 
-    const handleCategoryCreated = (newCat) => {
-      queryClient.setQueryData(["categories"], (old = []) => [...old, newCat]);
-    };
-
-    const handleCategoryUpdated = (updatedCat) => {
-      queryClient.setQueryData(["categories"], (old = []) =>
-        old.map((c) => (c._id === updatedCat._id ? updatedCat : c))
-      );
-    };
-
-    const handleCategoryDeleted = ({ id }) => {
-      queryClient.setQueryData(["categories"], (old = []) =>
-        old.filter((c) => c._id !== id)
-      );
-    };
-
-    const handleCategoriesReordered = () => {
+    const refresh = () => {
       queryClient.invalidateQueries({ queryKey: ["categories"] });
     };
 
-    socket.on("category:created", handleCategoryCreated);
-    socket.on("category:updated", handleCategoryUpdated);
-    socket.on("category:deleted", handleCategoryDeleted);
-    socket.on("categories:reordered", handleCategoriesReordered);
+    socket.on("category:created", refresh);
+    socket.on("category:updated", refresh);
+    socket.on("category:deleted", refresh);
+    socket.on("categories:reordered", refresh);
 
     return () => {
-      socket.off("category:created", handleCategoryCreated);
-      socket.off("category:updated", handleCategoryUpdated);
-      socket.off("category:deleted", handleCategoryDeleted);
-      socket.off("categories:reordered", handleCategoriesReordered);
+      socket.off("category:created", refresh);
+      socket.off("category:updated", refresh);
+      socket.off("category:deleted", refresh);
+      socket.off("categories:reordered", refresh);
     };
   }, [socket, status, queryClient]);
 
   return useQuery({
-    queryKey: ["categories"],
-    queryFn: getCategories,
+    queryKey: ["categories", params],
+    queryFn: () => getCategories(params),
+    placeholderData: (prev) => prev,
   });
 }
 

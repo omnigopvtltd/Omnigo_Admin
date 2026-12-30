@@ -1,70 +1,40 @@
 import { axiosClient } from "./axiosClient";
 
-
-export async function getCampaigns({ search, isActive, type, page = 1, limit = 10 } = {}) {
-try {
-    const { data } = await axiosClient.get(`/campaigns`, {
-      params: { search, isActive, type, page, limit },
-    });
-
-    console.log("API RESPONSE DATA:", data);
-    return data;
-  } catch (error) {
-    console.error(
-      "API CALL FAILED:",
-      error.response ? error.response.data : error.message,
-    );
-    throw error; 
+export async function getCampaigns({
+  search,
+  isActive,
+  campaignType,
+  includeExpired = "true",
+  page = 1,
+  limit = 10,
+} = {}) {
+  const params = { page, limit, includeExpired };
+  if (search && search.trim()) params.search = search.trim();
+  if (isActive !== undefined && isActive !== "all" && isActive !== "") {
+    params.isActive = isActive;
   }
-}
+  if (campaignType && campaignType !== "all") params.campaignType = campaignType;
 
+  const { data } = await axiosClient.get("/campaigns", { params });
+  return data;
+}
 
 export async function createCampaign(payload) {
-  try {
-    const { data } = await axiosClient.post(`/campaigns/create`, payload);
-
-    console.log("API RESPONSE DATA:", data);
-    return data;
-  } catch (error) {
-    console.error(
-      "API CALL FAILED:",
-      error.response ? error.response.data : error.message,
-    );
-    throw error; 
-  }
-
+  const { data } = await axiosClient.post("/campaigns", payload);
+  return data;
 }
 
-
 export async function updateCampaign(id, payload) {
-  try {
-    const { data } = await axiosClient.put(`/campaigns/update/${id}`, payload);
+  const { data } = await axiosClient.put(`/campaigns/${id}`, payload);
+  return data;
+}
 
-    console.log("API RESPONSE DATA:", data);
-    return data;
-  } catch (error) {
-    console.error(
-      "API CALL FAILED:",
-      error.response ? error.response.data : error.message,
-    );
-    throw error; 
-  }
-
+export async function toggleCampaign(id) {
+  const { data } = await axiosClient.patch(`/campaigns/${id}`);
+  return data;
 }
 
 export async function deleteCampaign(id) {
-
-try {
-    const { data } = await axiosClient.delete(`/campaigns/delete/${id}`);
-
-    console.log("API RESPONSE DATA:", data);
-    return data;
-  } catch (error) {
-    console.error(
-      "API CALL FAILED:",
-      error.response ? error.response.data : error.message,
-    );
-    throw error; 
-  }
-
+  const { data } = await axiosClient.delete(`/campaigns/${id}`);
+  return data;
 }

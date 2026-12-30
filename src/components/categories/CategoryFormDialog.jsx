@@ -29,22 +29,22 @@ const STATUS_OPTIONS = [
 
 // Zod schema matching Mongoose model requirements
 const subCategorySchema = z.object({
-  name: z.string().min(1, "Sub-category name is required"),
+  name: z.string().trim().min(1, "Sub-category name is required"),
   slug: z.string().optional(),
-  image: z.string().min(1, "Sub-category image URL is required"),
+  image: z.string().optional(),
   description: z.string().optional(),
   sortOrder: z.coerce.number().default(0),
   status: z.string().default("none"),
 });
 
 const schema = z.object({
-  categoryName: z.string().min(2, "Category name is required"),
+  categoryName: z.string().trim().min(2, "Category name is required"),
   categorySlug: z.string().optional(),
   description: z.string().optional(),
   image: z.string().optional(),
   icon: z.string().optional(),
   sortOrder: z.coerce.number().default(0),
-  status: z.string().default("none"),
+  status: z.string().default("active"),
   isFeatured: z.boolean().default(false),
   subCategories: z.array(subCategorySchema).optional(),
 });

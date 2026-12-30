@@ -329,6 +329,18 @@ export default function VendorPage() {
               }}
             />
           </div>
+          {(status !== "all" || search.trim() !== "") && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                setStatus("all");
+                setSearch("");
+                setPage(1);
+              }}
+            >
+              Clear Filters
+            </Button>
+          )}
           <Button
             className="bg-navy"
             onClick={() => {

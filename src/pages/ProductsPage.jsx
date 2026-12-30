@@ -19,6 +19,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ProductFormDialog } from "@/components/products/ProductFormDialog";
 import { cn } from "@/lib/utils";
 import { useVendors } from "@/hooks/useVendors";
+import { useCategories } from "@/hooks/useCategories";
 import {
   useProducts, useCreateProduct, useUpdateProduct,
   useToggleAvailability, useDeleteProduct,
@@ -59,7 +60,8 @@ export default function ProductsPage() {
   const [vendorId, setVendorId] = useState("");
   const [status, setStatus] = useState("all");
   const [businessType, setBusinessType] = useState("all");
-  const [category, setCategory] = useState("all"); // 👈 NEW STATE FOR CATEGORY FILTER
+  const [category, setCategory] = useState("all");
+  const [subcategory, setSubcategory] = useState("all");
   const [page, setPage] = useState(1);
 
   const [formOpen, setFormOpen] = useState(false);
@@ -67,16 +69,41 @@ export default function ProductsPage() {
   const [deleteTarget, setDeleteTarget] = useState(null);
 
   const { data: vendorData } = useVendors({ limit: 100 });
+  const { data: categoryData } = useCategories({ limit: 100 });
+  const dynamicCategories = categoryData?.categories ?? [];
 
-  // Pass `category` to API hook
-  const { data, isLoading, isFetching } = useProducts({ 
-    search, 
-    vendorId, 
-    isAvailable: status === "all" ? undefined : status === "active" ? true : false,
+  const selectedCategoryObj = dynamicCategories.find(
+    (c) => (c.categoryName || c.name) === category,
+  );
+  const availableSubcategories = selectedCategoryObj?.subCategories ?? [];
+
+  const hasActiveFilters =
+    status !== "all" ||
+    category !== "all" ||
+    subcategory !== "all" ||
+    vendorId !== "" ||
+    businessType !== "all" ||
+    search.trim() !== "";
+
+  function resetFilters() {
+    setSearch("");
+    setVendorId("");
+    setStatus("all");
+    setBusinessType("all");
+    setCategory("all");
+    setSubcategory("all");
+    setPage(1);
+  }
+
+  const { data, isLoading, isFetching } = useProducts({
+    search,
+    vendorId,
+    status: status === "all" ? "" : status,
     businessType: businessType === "all" ? "" : businessType,
-    category: category === "all" ? "" : category, // 👈 PASSED TO BACKEND QUERY PARAMS
-    page, 
-    limit: 8 
+    category: category === "all" ? "" : category,
+    subcategory: subcategory === "all" ? "" : subcategory,
+    page,
+    limit: 8,
   });
   const products = data?.products ?? [];
 
@@ -103,7 +130,7 @@ export default function ProductsPage() {
               {row.original.name}
             </p>
             <p className="truncate text-xs text-muted-foreground">
-              {row.original.vendorId?.name ?? "—"}
+              {row.original.vendorId?.businessName ?? row.original.vendorId?.name ?? "—"}
             </p>
           </div>
         </div>
@@ -205,31 +232,68 @@ export default function ProductsPage() {
         </div>
       </div> */}
 
-      {/* 2. CATEGORY FILTERS CHIPS */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1">
-        {/* <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider shrink-0 mr-1">Category:</span> */}
-        {CATEGORIES.map((cat) => {
-          const Icon = cat.icon;
-          const isActive = category === cat.value;
+      {/* 2. DYNAMIC CATEGORY FILTERS CHIPS */}
+      <div className="flex flex-wrap items-center gap-2 pb-1">
+        <button
+          onClick={() => {
+            setCategory("all");
+            setSubcategory("all");
+            setPage(1);
+          }}
+          className={cn(
+            "flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-all border",
+            category === "all"
+              ? "bg-navy text-white border-navy shadow-sm"
+              : "bg-background text-muted-foreground border-border hover:bg-secondary hover:text-foreground",
+          )}
+        >
+          <ShoppingBasket className="h-3.5 w-3.5" />
+          All Categories
+        </button>
+
+        {dynamicCategories.map((cat) => {
+          const catLabel = cat.categoryName || cat.name;
+          const isActive = category === catLabel;
           return (
             <button
-              key={cat.value}
+              key={cat._id || catLabel}
               onClick={() => {
-                setCategory(cat.value);
+                setCategory(catLabel);
+                setSubcategory("all");
                 setPage(1);
               }}
               className={cn(
                 "flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-all border",
                 isActive
                   ? "bg-navy text-white border-navy shadow-sm"
-                  : "bg-background text-muted-foreground border-border hover:bg-secondary hover:text-foreground"
+                  : "bg-background text-muted-foreground border-border hover:bg-secondary hover:text-foreground",
               )}
             >
-              <Icon className="h-3.5 w-3.5" />
-              {cat.label}
+              {catLabel}
             </button>
           );
         })}
+
+        {category !== "all" && availableSubcategories.length > 0 && (
+          <select
+            value={subcategory}
+            onChange={(e) => {
+              setSubcategory(e.target.value);
+              setPage(1);
+            }}
+            className="h-8 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <option value="all">All Subcategories</option>
+            {availableSubcategories.map((sub, idx) => {
+              const subName = typeof sub === "string" ? sub : sub.name;
+              return (
+                <option key={sub?._id || `${subName}-${idx}`} value={subName}>
+                  {subName}
+                </option>
+              );
+            })}
+          </select>
+        )}
       </div>
 
       {/* 3. STATUS FILTERS & SEARCH ROW */}
@@ -254,7 +318,7 @@ export default function ProductsPage() {
           ))}
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <div className="relative w-full sm:w-56">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -263,6 +327,11 @@ export default function ProductsPage() {
               onChange={(e) => { setSearch(e.target.value); setPage(1); }}
             />
           </div>
+          {hasActiveFilters && (
+            <Button variant="outline" onClick={resetFilters}>
+              Clear Filters
+            </Button>
+          )}
           <Button className="bg-navy" onClick={() => { setEditing(null); setFormOpen(true); }}>
             <Plus className="h-4 w-4" /> Add Product
           </Button>

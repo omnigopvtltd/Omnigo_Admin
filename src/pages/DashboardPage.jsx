@@ -212,22 +212,27 @@ export default function DashboardPage() {
                     <Skeleton className="h-5 w-16" />
                   </div>
                 ))
-              : recentOrders?.slice(0, 6)?.map((order) => (
-                  <div
-                    key={order.orderNumber}
-                    className="flex items-center justify-between border-b border-border py-2.5 last:border-0"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-foreground">
-                        {order.customer}
-                      </p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {order.orderNumber} · {order.restaurant}
-                      </p>
+              : (Array.isArray(recentOrders) ? recentOrders : [])
+                  .slice(0, 6)
+                  .map((order) => (
+                    <div
+                      key={order._id || order.orderNumber}
+                      className="flex items-center justify-between border-b border-border py-2.5 last:border-0"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-foreground">
+                          {order.userId?.name || order.customer || order.address?.phone || "Customer"}
+                        </p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {order.orderNumber}
+                          {(order.stops?.[0]?.vendorName || order.restaurant || order.items?.[0]?.name)
+                            ? ` · ${order.stops?.[0]?.vendorName || order.restaurant || order.items?.[0]?.name}`
+                            : ""}
+                        </p>
+                      </div>
+                      <OrderStatusBadge status={order.status} />
                     </div>
-                    <OrderStatusBadge status={order.status} />
-                  </div>
-                ))}
+                  ))}
           </CardContent>
           <CardFooter className="w-full">
             <Link

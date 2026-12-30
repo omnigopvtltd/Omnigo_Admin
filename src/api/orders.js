@@ -10,37 +10,17 @@ function delay(data, ms = 450) {
  * Filtering happens server-side in the real API; replicated here so the
  * mock behaves the same way the Orders page will once it's wired up.
  */
-export async function getOrders({ status, search } = {}) {
-  // Real version:
-  // const { data } = await axiosClient.get("/orders", { params: { status, search } });
-  // return data;
-  console.log(status, search);
-  
-   const { data } = await axiosClient.get("/orders/all-orders", {
-        params: {
-            status,
-            search
-        }
-    });
-console.log(data.orders);
+export async function getOrders({ status, search, page = 1, limit = 10 } = {}) {
+  const params = { page, limit };
+  if (status && status !== "all") params.status = status;
+  if (search && search.trim()) params.search = search.trim();
 
-    return data.orders;
-  
-  // let results = mockOrders;
+  const { data } = await axiosClient.get("/orders/all-orders", { params });
 
-  // if (status && status !== "all") {
-  //   results = results.filter((o) => o.status === status);
-  // }
-
-  // if (search) {
-  //   const q = search.toLowerCase();
-  //   results = results.filter(
-  //     (o) =>
-  //       o.id.toLowerCase().includes(q) ||
-  //       o.customer.toLowerCase().includes(q) ||
-  //       o.restaurant.toLowerCase().includes(q)
-  //   );
-  // }
-
-  // return delay(results);
+  return {
+    orders: data.orders ?? [],
+    total: data.total ?? data.count ?? (data.orders?.length ?? 0),
+    page: data.page ?? 1,
+    totalPages: data.totalPages ?? 1,
+  };
 }

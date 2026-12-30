@@ -23,43 +23,34 @@ function attachRestaurant(product) {
   };
 }
 
-/** GET /api/products?vendorId=&category=&status=&isAvailable=&search=&page=&limit= */
-export async function getProducts({ vendorId, category, status, isAvailable, search, page = 1, limit = 12 } = {}) {
-  // Real version:
-  // const { data } = await axiosClient.get("/products", { params: { vendorId, category, status, isAvailable, search, page, limit } });
-  // return data;
-
+/** GET /api/products?vendorId=&category=&subcategory=&businessType=&status=&isAvailable=&search=&page=&limit= */
+export async function getProducts({
+  vendorId,
+  category,
+  subcategory,
+  businessType,
+  status,
+  isAvailable,
+  search,
+  page = 1,
+  limit = 12,
+} = {}) {
   try {
-    const { data } = await axiosClient.get("/products", { params: { vendorId, category, status, isAvailable, search, page, limit }});
-    
-    console.log("API RESPONSE DATA:", data); // Check if data is coming
+    const params = { page, limit };
+    if (vendorId) params.vendorId = vendorId;
+    if (category && category !== "all") params.category = category;
+    if (subcategory && subcategory !== "all") params.subcategory = subcategory;
+    if (businessType && businessType !== "all") params.businessType = businessType;
+    if (status && status !== "all") params.status = status;
+    if (isAvailable !== undefined && isAvailable !== "") params.isAvailable = isAvailable;
+    if (search && search.trim()) params.search = search.trim();
+
+    const { data } = await axiosClient.get("/products", { params });
     return data;
-    
   } catch (error) {
     console.error("API CALL FAILED:", error.response ? error.response.data : error.message);
-    throw error; // Tan-Query (useQuery) ko error batana zaroori hai
+    throw error;
   }
-
-  // ========= mock data ================
-  // let results = products;
-
-  // if (restaurantId) {
-  //   results = results.filter((p) => (p.restaurantId?._id ?? p.restaurantId) === restaurantId);
-  // }
-  // if (category) results = results.filter((p) => p.category === category);
-  // if (status && status !== "all") results = results.filter((p) => p.status === status);
-  // if (search) {
-  //   const q = search.toLowerCase();
-  //   results = results.filter(
-  //     (p) => p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q)
-  //   );
-  // }
-
-  // const total = results.length;
-  // const start = (page - 1) * limit;
-  // const paged = results.slice(start, start + limit);
-
-  // return delay({ products: paged, total, page, totalPages: Math.ceil(total / limit) || 1 });
 }
 
 /** GET /api/products/:id */
