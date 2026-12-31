@@ -92,13 +92,13 @@ export function CouponFormDialog({ open, onOpenChange, coupon, onSubmit, isSubmi
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg" onClose={() => onOpenChange(false)}>
+      <DialogContent className="w-[95vw] sm:max-w-2xl p-6 overflow-x-hidden" onClose={() => onOpenChange(false)}>
         <DialogHeader>
-          <DialogTitle>{coupon ? "Edit Coupon" : "Add Coupon"}</DialogTitle>
+          <DialogTitle className="text-lg font-semibold">{coupon ? "Edit Coupon" : "Add Coupon"}</DialogTitle>
           <DialogDescription>Discount codes customers apply at checkout.</DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit(submit)} className="max-h-[65vh] space-y-4 overflow-y-auto pr-1 scrollbar-thin">
+        <form onSubmit={handleSubmit(submit)} className="max-h-[75vh] space-y-4 overflow-y-auto overflow-x-hidden px-1 pr-2 scrollbar-thin">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <Label>Coupon Code</Label>
