@@ -14,7 +14,7 @@
 
 ///////////////////////////////////////////////////////
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   useReactTable,
   getCoreRowModel,
@@ -58,14 +58,16 @@ import {
 } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { VendorFormDialog } from "@/components/vendors/VendorFormDialog";
+import { VendorPackageDialog } from "@/components/vendors/VendorPackageDialog";
 import { cn } from "@/lib/utils";
 import {
-  useVendors,
-  useUpdateVendor,
-  useUpdateVendorStatus,
+  useAdminVendors,
+  useSaveVendor,
   useDeleteVendor,
-  useCreateVendor,
 } from "@/hooks/useVendors";
+import { useZones } from "@/hooks/useZone";
+import { getAdminVendor, getErrorMessage } from "@/api/vendors";
+import { PACKAGES, getPackage, isPackageExpired } from "@/lib/packages";
 
 const FILTERS = [
   { value: "all", label: "All" },
@@ -78,36 +80,59 @@ const STATUS_BADGE = {
   pending: { label: "Pending", variant: "warning" },
   approved: { label: "Approved", variant: "success" },
   blocked: { label: "Blocked", variant: "destructive" },
+  draft: { label: "Draft", variant: "secondary" },
+  rejected: { label: "Rejected", variant: "destructive" },
+  suspended: { label: "Suspended", variant: "destructive" },
 };
 
-const PACKAGE_BADGE = {
-  basic: { label: "Basic", variant: "warning" },
-  premium: { label: "Premium", variant: "success" },
-  featured: { label: "Featured", variant: "navy" },
-};
+const PACKAGE_FILTERS = [{ value: "all", label: "All packages" }, ...PACKAGES];
+
+const getStatus = (vendor) => (vendor.isBlocked ? "blocked" : vendor.verificationStatus);
 
 export default function VendorPage() {
   const [status, setStatus] = useState("all");
+  const [packageFilter, setPackageFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState(null);
+  const [packageTarget, setPackageTarget] = useState(null);
+  const [actionError, setActionError] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [viewingVendor, setViewingVendor] = useState(null); // State for View Popup
 
-  const { data, isLoading, isFetching } = useVendors({
+  const { data, isLoading, isFetching, error } = useAdminVendors({
     status,
+    package: packageFilter,
     search,
     page,
     limit: 8,
   });
   const vendors = data?.vendors ?? (Array.isArray(data) ? data : []);
 
-  const createMutation = useCreateVendor();
-  const updateMutation = useUpdateVendor();
-  const statusMutation = useUpdateVendorStatus();
+  const { zones } = useZones();
+
+  const saveMutation = useSaveVendor();
+  const { mutate: changeVendor } = useSaveVendor();
   const deleteMutation = useDeleteVendor();
+
+  // The list has no branches, so load the full record before editing.
+  const { reset: clearSaveError } = saveMutation;
+  const openEdit = useCallback(
+    async (id) => {
+      setActionError(null);
+      try {
+        const record = await getAdminVendor(id);
+        clearSaveError();
+        setEditing(record);
+        setFormOpen(true);
+      } catch (err) {
+        setActionError(getErrorMessage(err));
+      }
+    },
+    [clearSaveError],
+  );
 
   const columns = useMemo(
     () => [
@@ -146,7 +171,7 @@ export default function VendorPage() {
         header: "Contact",
         cell: ({ row }) => (
           <span className="text-sm">
-            {row.original.businessPhone ?? "restaurant"}
+            {row.original.businessPhone || "—"}
           </span>
         ),
       },
@@ -155,7 +180,7 @@ export default function VendorPage() {
         header: "Email",
         cell: ({ row }) => (
           <span className="text-sm">
-            {row.original.businessEmail ?? "fast-food"}
+            {row.original.businessEmail || "—"}
           </span>
         ),
       },
@@ -183,12 +208,29 @@ export default function VendorPage() {
         accessorKey: "package",
         header: "Package",
         cell: ({ row }) => {
-          const currentStatus = row.original.package || "basic";
-          const config = PACKAGE_BADGE[currentStatus] || {
-            label: currentStatus,
-            variant: "secondary",
-          };
-
+          const vendor = row.original;
+          const pkg = getPackage(vendor.package);
+          return (
+            <button
+              type="button"
+              title="Change package"
+              className="flex items-center gap-1.5"
+              onClick={() => setPackageTarget(vendor)}
+            >
+              <Badge variant={pkg.variant}>{pkg.label}</Badge>
+              {isPackageExpired(vendor) && (
+                <span className="text-xs text-destructive">Expired</span>
+              )}
+              <Pencil className="h-3 w-3 text-muted-foreground" />
+            </button>
+          );
+        },
+      },
+      {
+        id: "status",
+        header: "Status",
+        cell: ({ row }) => {
+          const config = STATUS_BADGE[getStatus(row.original)] ?? STATUS_BADGE.draft;
           return <Badge variant={config.variant}>{config.label}</Badge>;
         },
       },
@@ -197,7 +239,14 @@ export default function VendorPage() {
         header: "",
         cell: ({ row }) => {
           const r = row.original;
-          const currentStatus = r.status || r.verificationStatus;
+          const currentStatus = getStatus(r);
+          const change = (data) => {
+            setActionError(null);
+            changeVendor(
+              { id: r._id, data },
+              { onError: (err) => setActionError(getErrorMessage(err)) },
+            );
+          };
           return (
             <div className="flex items-center justify-end gap-1">
               {/* View Details Button */}
@@ -210,38 +259,31 @@ export default function VendorPage() {
                 <Eye className="h-4 w-4 text-sky-500" />
               </Button>
 
-              {/* {currentStatus !== "approved" && } */}
-              {currentStatus !== "blocked" ? (
+              {currentStatus !== "approved" && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  title={currentStatus === "blocked" ? "Unblock and approve" : "Approve"}
+                  onClick={() => change({ isBlocked: false, verificationStatus: "approved" })}
+                >
+                  <CheckCircle2 className="h-4 w-4 text-success" />
+                </Button>
+              )}
+              {currentStatus !== "blocked" && (
                 <Button
                   variant="ghost"
                   size="icon"
                   title="Block"
-                  onClick={() =>
-                    statusMutation.mutate({ id: r._id, status: "blocked" })
-                  }
+                  onClick={() => change({ isBlocked: true })}
                 >
                   <Ban className="h-4 w-4 text-destructive" />
-                </Button>
-              ) : (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  title="Approve"
-                  onClick={() =>
-                    statusMutation.mutate({ id: r._id, status: "approved" })
-                  }
-                >
-                  <CheckCircle2 className="h-4 w-4 text-success" />
                 </Button>
               )}
               <Button
                 variant="ghost"
                 size="icon"
                 title="Edit"
-                onClick={() => {
-                  setEditing(r);
-                  setFormOpen(true);
-                }}
+                onClick={() => openEdit(r._id)}
               >
                 <Pencil className="h-4 w-4" />
               </Button>
@@ -258,7 +300,7 @@ export default function VendorPage() {
         },
       },
     ],
-    [statusMutation],
+    [changeVendor, openEdit],
   );
 
   const table = useReactTable({
@@ -267,28 +309,12 @@ export default function VendorPage() {
     getCoreRowModel: getCoreRowModel(),
   });
 
-  function handleFormSubmit(payload) {
-    const formData = new FormData();
-
-    // Append JSON string for nested objects
-    formData.append("vendor", JSON.stringify(payload.vendor));
-    formData.append("branch", JSON.stringify(payload.branch));
-
-    // Append binary files if selected
-    if (payload.vendor.logo instanceof File) {
-      formData.append("logo", payload.vendor.logo);
-    }
-    if (payload.vendor.coverImage instanceof File) {
-      formData.append("coverImage", payload.vendor.coverImage);
-    }
-
-    if (editing) {
-      updateMutation.mutate(
-        { id: editing._id, formData },
-        { onSuccess: () => setFormOpen(false) },
-      );
-    } else {
-      createMutation.mutate(formData, { onSuccess: () => setFormOpen(false) });
+  async function handleFormSubmit(formData) {
+    try {
+      await saveMutation.mutateAsync({ id: editing?.vendor._id, data: formData });
+      setFormOpen(false);
+    } catch {
+      // Shown in the dialog, which stays open so nothing typed is lost.
     }
   }
 
@@ -329,11 +355,27 @@ export default function VendorPage() {
               }}
             />
           </div>
-          {(status !== "all" || search.trim() !== "") && (
+          <select
+            aria-label="Filter by package"
+            className="h-8 rounded-lg border border-input bg-background px-2 text-sm"
+            value={packageFilter}
+            onChange={(e) => {
+              setPackageFilter(e.target.value);
+              setPage(1);
+            }}
+          >
+            {PACKAGE_FILTERS.map((p) => (
+              <option key={p.value} value={p.value}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+          {(status !== "all" || packageFilter !== "all" || search.trim() !== "") && (
             <Button
               variant="outline"
               onClick={() => {
                 setStatus("all");
+                setPackageFilter("all");
                 setSearch("");
                 setPage(1);
               }}
@@ -344,6 +386,7 @@ export default function VendorPage() {
           <Button
             className="bg-navy"
             onClick={() => {
+              clearSaveError();
               setEditing(null);
               setFormOpen(true);
             }}
@@ -353,6 +396,10 @@ export default function VendorPage() {
         </div>
       </div>
 
+      {actionError && (
+        <p role="alert" className="text-sm font-medium text-destructive">{actionError}</p>
+      )}
+
       {/* Main Table Card */}
       <Card>
         <CardContent className="p-0">
@@ -361,6 +408,15 @@ export default function VendorPage() {
               {Array.from({ length: 6 }).map((_, i) => (
                 <Skeleton key={i} className="h-12 w-full" />
               ))}
+            </div>
+          ) : error ? (
+            <div role="alert" className="py-16 text-center">
+              <p className="text-sm font-medium text-destructive">Couldn't load vendors</p>
+              <p className="text-xs text-muted-foreground">
+                {error.response?.status === 401
+                  ? "Your session has ended. Please sign in again."
+                  : getErrorMessage(error)}
+              </p>
             </div>
           ) : vendors.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-1 py-16 text-center">
@@ -486,12 +542,12 @@ export default function VendorPage() {
                 <Badge
                   variant={
                     STATUS_BADGE[
-                      viewingVendor.status || viewingVendor.verificationStatus
+                      getStatus(viewingVendor)
                     ]?.variant || "secondary"
                   }
                 >
                   {STATUS_BADGE[
-                    viewingVendor.status || viewingVendor.verificationStatus
+                    getStatus(viewingVendor)
                   ]?.label || "Pending"}
                 </Badge>
               </div>
@@ -656,10 +712,19 @@ export default function VendorPage() {
       <VendorFormDialog
         open={formOpen}
         onOpenChange={setFormOpen}
-        vendor={editing}
+        record={editing}
+        zonesList={zones}
         onSubmit={handleFormSubmit}
-        isSubmitting={createMutation.isPending || updateMutation.isPending}
+        submitError={saveMutation.isError ? getErrorMessage(saveMutation.error) : null}
       />
+
+      {packageTarget && (
+        <VendorPackageDialog
+          key={packageTarget._id}
+          vendor={packageTarget}
+          onClose={() => setPackageTarget(null)}
+        />
+      )}
 
       {/* Delete Confirmation Dialog */}
       <ConfirmDialog

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Search, X, Check, ChevronsUpDown, Store } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { useVendors } from "@/hooks/useVendors";
+import { getAdminVendors, getErrorMessage } from "@/api/vendors";
+import { PACKAGES } from "@/lib/packages";
 
 export function VendorMultiSelect({
   selectedIds = [],
@@ -21,6 +23,8 @@ export function VendorMultiSelect({
     });
     return map;
   });
+  const [packageMessage, setPackageMessage] = useState(null);
+  const [loadingPackage, setLoadingPackage] = useState(null);
   const containerRef = useRef(null);
 
   useEffect(() => {
@@ -87,12 +91,57 @@ export function VendorMultiSelect({
     onChange(Array.from(merged));
   }
 
+  // Adds every vendor currently on a package, skipping blocked and expired ones.
+  async function addPackageVendors(pkg) {
+    setLoadingPackage(pkg.value);
+    setPackageMessage(null);
+    try {
+      const { vendors: matches, total } = await getAdminVendors({
+        package: pkg.value,
+        packageActive: true,
+        limit: 1000,
+      });
+      setVendorCache((prev) => ({
+        ...prev,
+        ...Object.fromEntries(matches.map((v) => [v._id, v])),
+      }));
+      onChange(Array.from(new Set([...selectedIds, ...matches.map((v) => v._id)])));
+      setPackageMessage(
+        total > matches.length
+          ? `Added the first ${matches.length} of ${total} ${pkg.label} vendors.`
+          : `${matches.length} active ${pkg.label} vendor${matches.length === 1 ? "" : "s"} found.`,
+      );
+    } catch (err) {
+      setPackageMessage(getErrorMessage(err));
+    } finally {
+      setLoadingPackage(null);
+    }
+  }
+
   const maxVisibleTags = 5;
   const visibleTags = selectedIds.slice(0, maxVisibleTags);
   const hiddenCount = Math.max(0, selectedIds.length - maxVisibleTags);
 
   return (
     <div ref={containerRef} className="relative space-y-2">
+      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+        <span className="text-muted-foreground">Add everyone on:</span>
+        {PACKAGES.map((pkg) => (
+          <button
+            key={pkg.value}
+            type="button"
+            disabled={loadingPackage !== null}
+            onClick={() => addPackageVendors(pkg)}
+            className="rounded-full border border-input px-2.5 py-1 font-medium hover:bg-secondary disabled:opacity-50"
+          >
+            {pkg.label}
+          </button>
+        ))}
+        {packageMessage && (
+          <span role="status" className="text-muted-foreground">{packageMessage}</span>
+        )}
+      </div>
+
       {/* Trigger button */}
       <button
         type="button"

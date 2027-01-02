@@ -891,7 +891,7 @@
 //     </Dialog>
 //   );
 // }
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm, useFieldArray } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -910,6 +910,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
+import { PackageFields } from "@/components/vendors/PackageFields";
+import { hasValidPackageDates, packageFormValues, packagePayload } from "@/lib/packages";
 import { Plus, Trash2, MapPin, Clock, Building2, Store } from "lucide-react";
 
 const DAYS_OF_WEEK = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -918,6 +920,7 @@ const DAYS_OF_WEEK = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "S
 // 1. ZOD SCHEMA (STRICT MONGOOSE MATCHING)
 // ==========================================
 const branchSchema = z.object({
+  _id: z.string().optional(),
   branchName: z.string().min(1, "Branch name is required"),
   branchCode: z.string().optional(),
   phone: z.string().optional(),
@@ -956,7 +959,6 @@ const vendorFormSchema = z.object({
   businessDescription: z.string().optional(),
   businessEmail: z.string().email("Invalid email").optional().or(z.literal("")),
   businessPhone: z.string().min(1, "Business phone is required"),
-  password: z.string().min(6, "Password must be at least 6 characters").optional().or(z.literal("")),
 
   // Owner Info
   ownerName: z.string().optional(),
@@ -970,13 +972,16 @@ const vendorFormSchema = z.object({
   
   // Package Selection
   package: z.object({
-    packageName: z.enum(["basic", "standard", "premium", "featured", "enterprise", ""]).default("basic"),
-    startDate: z.string().optional(),
-    endDate: z.string().optional(),
-    isPaid: z.boolean().default(false),
+    packageName: z.enum(["basic", "premium", "featured"]),
+    startDate: z.string(),
+    endDate: z.string(),
+    isPaid: z.boolean(),
+  }).refine(hasValidPackageDates, {
+    message: "End date must be on or after the start date",
+    path: ["endDate"],
   }),
 
-  verificationStatus: z.enum(["draft", "pending", "approved", "rejected", "suspended"]).default("draft"),
+  verificationStatus: z.enum(["draft", "pending", "approved", "rejected", "suspended"]).default("approved"),
   rejectionReason: z.string().optional(),
   isActive: z.boolean().default(true),
   isSponsored: z.boolean().default(false),
@@ -1054,20 +1059,14 @@ const defaultValues = {
   businessDescription: "",
   businessEmail: "",
   businessPhone: "",
-  password: "",
   ownerName: "",
   ownerPhone: "",
   ownerEmail: "",
   cnicNumber: "",
   businessType: "restaurant",
   category: "",
-  package: {
-    packageName: "basic",
-    startDate: "",
-    endDate: "",
-    isPaid: false,
-  },
-  verificationStatus: "draft",
+  package: packageFormValues(null),
+  verificationStatus: "approved",
   rejectionReason: "",
   isActive: true,
   isSponsored: false,
@@ -1096,7 +1095,119 @@ const defaultValues = {
   branches: [defaultBranch],
 };
 
-export function VendorFormDialog({ open, isOpen, onClose, initialData = null, zonesList = [], onSubmit }) {
+const TAB_FIELDS = {
+  account: ["businessName", "businessPhone", "businessEmail", "ownerEmail", "cnicNumber"],
+  business: ["package"],
+  branches: ["branches"],
+};
+
+const MEDIA_FIELDS = [
+  "logo",
+  "coverImage",
+  "profilePicture",
+  "cnicFrontPicture",
+  "cnicBackPicture",
+  "incorporationCertificate",
+  "foodSafetyLicense",
+  "ntnCertificate",
+];
+
+// Saved records can hold null or missing values, which inputs can't show.
+const fillFrom = (defaults, record) =>
+  Object.fromEntries(
+    Object.entries(defaults).map(([key, fallback]) => [key, record?.[key] ?? fallback]),
+  );
+
+// The backend stores hours per weekday; the form edits one range for all open days.
+function toOpeningHours({ openingTime, closingTime, operatingDays, is24Hours }) {
+  return Object.fromEntries(
+    DAYS_OF_WEEK.map((day) => [
+      day.toLowerCase(),
+      {
+        isOpen: operatingDays.includes(day),
+        open: is24Hours ? "00:00" : openingTime,
+        close: is24Hours ? "23:59" : closingTime,
+      },
+    ]),
+  );
+}
+
+function toTimings(openingHours) {
+  if (!openingHours) return defaultBranch.timings;
+  const isOpen = (day) => openingHours[day.toLowerCase()]?.isOpen !== false;
+  const sample = openingHours[(DAYS_OF_WEEK.find(isOpen) ?? "Monday").toLowerCase()];
+  const openingTime = sample?.open || "09:00";
+  const closingTime = sample?.close || "23:00";
+  return {
+    openingTime,
+    closingTime,
+    operatingDays: DAYS_OF_WEEK.filter(isOpen),
+    is24Hours: openingTime === "00:00" && closingTime === "23:59",
+  };
+}
+
+function toFormValues(record) {
+  if (!record) return defaultValues;
+  const { vendor, branches } = record;
+  return {
+    ...fillFrom(defaultValues, vendor),
+    package: packageFormValues(vendor),
+    payout: fillFrom(defaultValues.payout, vendor.payout),
+    branches: branches.length
+      ? branches.map((b) => ({
+          ...fillFrom(defaultBranch, b),
+          _id: b._id,
+          zoneId: b.zone ?? "",
+          // Stored as [latitude, longitude].
+          latitude: b.location?.coordinates?.[0] ?? 0,
+          longitude: b.location?.coordinates?.[1] ?? 0,
+          timings: toTimings(b.openingHours),
+        }))
+      : [defaultBranch],
+  };
+}
+
+function toFormData(values, { dirtyBranches }) {
+  const { branches, package: pkg, ...vendor } = values;
+  const formData = new FormData();
+
+  for (const field of MEDIA_FIELDS) {
+    if (vendor[field] instanceof File) formData.append(field, vendor[field]);
+    delete vendor[field];
+  }
+  vendor.otherDocuments.forEach((doc, i) => {
+    if (doc.file instanceof File) formData.append(`otherDocuments.${i}.file`, doc.file);
+  });
+
+  formData.append("vendor", JSON.stringify({ ...vendor, ...packagePayload(pkg) }));
+  formData.append(
+    "branches",
+    JSON.stringify(
+      branches.map(({ zoneId, timings, ...branch }, i) => ({
+        ...branch,
+        zone: zoneId || null,
+        // Saved hours may differ per day, so only replace them if they were edited.
+        ...(!branch._id || dirtyBranches?.[i]?.timings
+          ? { openingHours: toOpeningHours(timings) }
+          : {}),
+      })),
+    ),
+  );
+  return formData;
+}
+
+/**
+ * `record` is { vendor, branches } when editing and null when adding.
+ * `onSubmit` must return a promise; the dialog shows `submitError` if it fails.
+ */
+export function VendorFormDialog({
+  open,
+  onOpenChange,
+  record = null,
+  zonesList = [],
+  onSubmit,
+  submitError,
+}) {
   const [activeTab, setActiveTab] = useState("account");
 
   const {
@@ -1106,7 +1217,7 @@ export function VendorFormDialog({ open, isOpen, onClose, initialData = null, zo
     reset,
     setValue,
     watch,
-    formState: { errors, isSubmitting },
+    formState: { errors, isSubmitting, dirtyFields },
   } = useForm({
     resolver: zodResolver(vendorFormSchema),
     defaultValues,
@@ -1127,43 +1238,11 @@ export function VendorFormDialog({ open, isOpen, onClose, initialData = null, zo
   const watchPaymentMethod = watch("payout.paymentMethod");
   const watchStatus = watch("verificationStatus");
 
-  // Load Vendor & Multiple Branches into Form State
   useEffect(() => {
-    if (initialData) {
-      const vendor = initialData.vendor || initialData;
-      const rawBranches = initialData.branches || (initialData.branch ? [initialData.branch] : []);
-
-      const formattedBranches = rawBranches.length > 0
-        ? rawBranches.map((b, idx) => ({
-            ...defaultBranch,
-            ...b,
-            branchName: b.branchName || `Branch ${idx + 1}`,
-            longitude: b.location?.coordinates?.[0] ?? b.longitude ?? 0,
-            latitude: b.location?.coordinates?.[1] ?? b.latitude ?? 0,
-            timings: {
-              ...defaultBranch.timings,
-              ...(b.timings || {}),
-            },
-          }))
-        : [defaultBranch];
-
-      reset({
-        ...defaultValues,
-        ...vendor,
-        package: {
-          ...defaultValues.package,
-          ...(typeof vendor?.package === "object" ? vendor.package : { packageName: vendor?.package || "basic" }),
-        },
-        payout: {
-          ...defaultValues.payout,
-          ...(vendor?.payout || {}),
-        },
-        branches: formattedBranches,
-      });
-    } else {
-      reset(defaultValues);
-    }
-  }, [initialData, reset, isOpen, open]);
+    if (!open) return;
+    reset(toFormValues(record));
+    setActiveTab("account");
+  }, [open, record, reset]);
 
   // Handle File Input Change
   const handleFileChange = (e, fieldName) => {
@@ -1173,34 +1252,22 @@ export function VendorFormDialog({ open, isOpen, onClose, initialData = null, zo
     }
   };
 
-  // Convert Form Payload to Match Backend Schemas
-  const handleFormSubmit = async (data) => {
-    const { branches, ...vendorData } = data;
+  const handleFormSubmit = (values) =>
+    onSubmit(toFormData(values, { dirtyBranches: dirtyFields.branches }));
 
-    // Convert Longitude & Latitude to Mongoose GeoJSON format for each branch
-    const formattedBranches = branches.map((br) => {
-      const { longitude, latitude, zoneId, ...branchRest } = br;
-      return {
-        ...branchRest,
-        zone: zoneId || null, // Reference to Zone Model ID
-        location: {
-          type: "Point",
-          coordinates: [Number(longitude), Number(latitude)],
-        },
-      };
-    });
-
-    const payload = {
-      vendor: vendorData,
-      branches: formattedBranches,
-    };
-
-    await onSubmit(payload);
-    onClose();
+  // Errors can be on a tab that isn't showing, so open the first one that has any.
+  const handleInvalid = (formErrors) => {
+    const tab = Object.keys(TAB_FIELDS).find((key) =>
+      TAB_FIELDS[key].some((field) => formErrors[field]),
+    );
+    if (tab) setActiveTab(tab);
   };
 
   const renderCurrentFile = (fieldName) => {
     const val = watch(fieldName);
+    if (val instanceof File) {
+      return <p className="mt-1 truncate text-xs text-muted-foreground">Selected: {val.name}</p>;
+    }
     if (typeof val === "string" && val.startsWith("http")) {
       return (
         <a href={val} target="_blank" rel="noreferrer" className="text-xs text-blue-600 underline truncate block mt-1">
@@ -1212,16 +1279,16 @@ export function VendorFormDialog({ open, isOpen, onClose, initialData = null, zo
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-5xl max-h-[90vh] overflow-y-auto">
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-5xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="text-xl font-bold flex items-center gap-2">
             <Building2 className="w-5 h-5 text-primary" />
-            {initialData ? "Edit Vendor Profile & Branches" : "Register Vendor with Multiple Branches"}
+            {record ? "Edit Vendor" : "Add Vendor"}
           </DialogTitle>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit(handleFormSubmit)} className="space-y-6">
+        <form onSubmit={handleSubmit(handleFormSubmit, handleInvalid)} className="space-y-6">
           <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
             <TabsList className="grid grid-cols-5 w-full">
               <TabsTrigger value="account">Account & Owner</TabsTrigger>
@@ -1235,7 +1302,7 @@ export function VendorFormDialog({ open, isOpen, onClose, initialData = null, zo
 
             {/* TAB 1: ACCOUNT & OWNER INFO */}
             <TabsContent value="account" className="space-y-4 pt-4">
-              <h3 className="font-semibold text-md text-gray-800 border-b pb-1">Account Credentials</h3>
+              <h3 className="font-semibold text-md text-gray-800 border-b pb-1">Business Contact</h3>
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <Label>Business Name *</Label>
@@ -1255,11 +1322,6 @@ export function VendorFormDialog({ open, isOpen, onClose, initialData = null, zo
                   {errors.businessEmail && <p className="text-red-500 text-xs mt-1">{errors.businessEmail.message}</p>}
                 </div>
 
-                <div>
-                  <Label>Password {!initialData && "*"}</Label>
-                  <Input {...register("password")} type="password" placeholder="••••••••" />
-                  {errors.password && <p className="text-red-500 text-xs mt-1">{errors.password.message}</p>}
-                </div>
               </div>
 
               <h3 className="font-semibold text-md text-gray-800 border-b pb-1 pt-4">Owner Details</h3>
@@ -1283,6 +1345,7 @@ export function VendorFormDialog({ open, isOpen, onClose, initialData = null, zo
                 <div>
                   <Label>Owner Email</Label>
                   <Input {...register("ownerEmail")} type="email" placeholder="owner@gmail.com" />
+                  {errors.ownerEmail && <p className="text-red-500 text-xs mt-1">{errors.ownerEmail.message}</p>}
                 </div>
               </div>
             </TabsContent>
@@ -1317,42 +1380,13 @@ export function VendorFormDialog({ open, isOpen, onClose, initialData = null, zo
               </div>
 
               <h3 className="font-semibold text-md text-gray-800 border-b pb-1 pt-2">Package Subscription</h3>
-              <div className="grid grid-cols-3 gap-4 bg-gray-50 p-3 rounded-lg border">
-                <div>
-                  <Label>Subscription Package</Label>
-                  <Select
-                    value={watch("package.packageName")}
-                    onValueChange={(val) => setValue("package.packageName", val)}
-                  >
-                    <SelectTrigger><SelectValue placeholder="Select Package" /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="basic">Basic</SelectItem>
-                      <SelectItem value="standard">Standard</SelectItem>
-                      <SelectItem value="premium">Premium</SelectItem>
-                      <SelectItem value="featured">Featured</SelectItem>
-                      <SelectItem value="enterprise">Enterprise</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div>
-                  <Label>Package Start Date</Label>
-                  <Input type="date" {...register("package.startDate")} />
-                </div>
-
-                <div>
-                  <Label>Package End Date</Label>
-                  <Input type="date" {...register("package.endDate")} />
-                </div>
-
-                <div className="flex items-center space-x-2 pt-4 col-span-3">
-                  <Switch
-                    checked={watch("package.isPaid")}
-                    onCheckedChange={(val) => setValue("package.isPaid", val)}
-                  />
-                  <Label className="font-semibold">Package Payment Completed</Label>
-                </div>
-              </div>
+              <PackageFields
+                value={watch("package")}
+                onChange={(value) =>
+                  setValue("package", value, { shouldDirty: true, shouldValidate: true })
+                }
+                error={errors.package?.endDate?.message}
+              />
 
               <h3 className="font-semibold text-md text-gray-800 border-b pb-1 pt-2">Account Status & Control</h3>
               <div className="grid grid-cols-2 gap-4">
@@ -1553,7 +1587,7 @@ export function VendorFormDialog({ open, isOpen, onClose, initialData = null, zo
                       <span className="font-bold text-slate-700 text-sm flex items-center gap-1">
                         <MapPin className="w-4 h-4 text-slate-500" /> Branch #{bIdx + 1}
                       </span>
-                      {branchFields.length > 1 && (
+                      {branchFields.length > 1 && !watch(`branches.${bIdx}._id`) && (
                         <Button type="button" variant="destructive" size="sm" onClick={() => removeBranch(bIdx)}>
                           <Trash2 className="w-4 h-4 mr-1" /> Remove Branch
                         </Button>
@@ -1658,7 +1692,7 @@ export function VendorFormDialog({ open, isOpen, onClose, initialData = null, zo
                       <div className="flex items-center space-x-2">
                         <Switch
                           checked={is24Hrs}
-                          onCheckedChange={(val) => setValue(`branches.${bIdx}.timings.is24Hours`, val)}
+                          onCheckedChange={(val) => setValue(`branches.${bIdx}.timings.is24Hours`, val, { shouldDirty: true })}
                         />
                         <Label className="text-sm font-medium">Open 24 Hours</Label>
                       </div>
@@ -1690,7 +1724,7 @@ export function VendorFormDialog({ open, isOpen, onClose, initialData = null, zo
                                     const updatedDays = checked
                                       ? [...currentDays, day]
                                       : currentDays.filter((d) => d !== day);
-                                    setValue(`branches.${bIdx}.timings.operatingDays`, updatedDays);
+                                    setValue(`branches.${bIdx}.timings.operatingDays`, updatedDays, { shouldDirty: true });
                                   }}
                                 />
                                 <label htmlFor={`day-${bIdx}-${day}`} className="text-xs font-medium cursor-pointer">
@@ -1743,12 +1777,16 @@ export function VendorFormDialog({ open, isOpen, onClose, initialData = null, zo
             </TabsContent>
           </Tabs>
 
+          {submitError && (
+            <p role="alert" className="text-sm font-medium text-destructive">{submitError}</p>
+          )}
+
           <DialogFooter className="pt-4 border-t">
-            <Button type="button" variant="outline" onClick={onClose}>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
             <Button type="submit" disabled={isSubmitting}>
-              {isSubmitting ? "Saving..." : initialData ? "Update Vendor & Branches" : "Create Vendor & Branches"}
+              {isSubmitting ? "Saving..." : record ? "Update Vendor" : "Create Vendor"}
             </Button>
           </DialogFooter>
         </form>

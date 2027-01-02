@@ -56,50 +56,32 @@ export async function getVendorMenuById(vendorId = id) {
   }
 }
 
-/** POST /api/vendors */
-export async function createVendor(formData) {
-  try {
-    const { data } = await axiosClient.post("/vendors/signup", formData);
-    return data;
-  } catch (error) {
-    console.error(
-      "API CALL FAILED:",
-      error.response ? error.response.data : error.message,
-    );
-    throw error;
-  }
+export function getErrorMessage(error) {
+  const data = error?.response?.data;
+  return data?.message || data?.msg || error?.message || "Something went wrong";
 }
 
-/** PUT /api/vednors/:id */
-export async function updateVendor(id, formData) {
-  try {
-    const { data } = await axiosClient.put(
-      `/vendors/vendor-profile/update/${id}`,
-      formData,
-    );
-    return data;
-  } catch (error) {
-    console.error(
-      "API CALL FAILED:",
-      error.response ? error.response.data : error.message,
-    );
-    throw error;
-  }
+/** GET /api/admin/vendors?status=&package=&packageActive=&search=&page=&limit= */
+export async function getAdminVendors(params) {
+  const { data } = await axiosClient.get("/admin/vendors", { params });
+  return data;
 }
 
-/** PATCH /api/vendorss/:id/status */
-export async function updateVendorStatus(id, status) {
-  try {
-    const { data } = await axiosClient.patch(
-      `/vendors/update/${id}/status`, status);
-    return data;
-  } catch (error) {
-    console.error(
-      "API CALL FAILED:",
-      error.response ? error.response.data : error.message,
-    );
-    throw error;
-  }
+/** GET /api/admin/vendors/:id -> { vendor, branches } */
+export async function getAdminVendor(id) {
+  const { data } = await axiosClient.get(`/admin/vendors/${id}`);
+  return data;
+}
+
+/**
+ * Creates a vendor (no id) or updates one. `data` is FormData with files, or a
+ * plain object holding only the fields to change.
+ */
+export async function saveVendor({ id, data: body }) {
+  const { data } = id
+    ? await axiosClient.put(`/admin/vendors/${id}`, body)
+    : await axiosClient.post("/admin/vendors", body);
+  return data;
 }
 
 /** DELETE /api/vendors/:id */

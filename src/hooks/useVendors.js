@@ -3,9 +3,8 @@ import {
   getVendors,
   getVendorById,
   getVendorMenuById,
-  createVendor,
-  updateVendor,
-  updateVendorStatus,
+  getAdminVendors,
+  saveVendor,
   deleteVendor,
 } from "@/api/vendors";
 
@@ -33,26 +32,19 @@ export function useVendorMenu(id) {
   });
 }
 
-export function useCreateVendor() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: createVendor,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["vendors"] }),
+export function useAdminVendors(filters) {
+  return useQuery({
+    queryKey: ["vendors", "admin", filters],
+    queryFn: () => getAdminVendors(filters),
+    placeholderData: (prev) => prev,
   });
 }
 
-export function useUpdateVendor() {
+/** Creates a vendor when no id is given, otherwise updates it. */
+export function useSaveVendor() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, formData }) => updateVendor(id, formData),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["vendors"] }),
-  });
-}
-
-export function useUpdateVendorStatus() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, status }) => updateVendorStatus(id, status),
+    mutationFn: saveVendor,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["vendors"] }),
   });
 }
@@ -62,7 +54,7 @@ export function useDeleteVendor() {
   return useMutation({
     mutationFn: deleteVendor,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["vndors"] });
+      queryClient.invalidateQueries({ queryKey: ["vendors"] });
       queryClient.invalidateQueries({ queryKey: ["products"] }); // cascading delete on the backend
     },
   });
