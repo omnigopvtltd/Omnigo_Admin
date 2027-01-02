@@ -385,6 +385,7 @@ export default function VendorPage() {
           )}
           <Button
             className="bg-navy"
+            disabled={data?.oldBackend}
             onClick={() => {
               clearSaveError();
               setEditing(null);
@@ -395,6 +396,13 @@ export default function VendorPage() {
           </Button>
         </div>
       </div>
+
+      {data?.oldBackend && (
+        <p role="status" className="text-sm text-muted-foreground">
+          You can view vendors now. Adding, editing, approving, blocking and
+          changing packages will work once the server has the latest backend update.
+        </p>
+      )}
 
       {actionError && (
         <p role="alert" className="text-sm font-medium text-destructive">{actionError}</p>

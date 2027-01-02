@@ -1,4 +1,5 @@
 import { axiosClient } from "./axiosClient";
+import { getPackage, isPackageExpired } from "@/lib/packages";
 // import { mockRestaurants } from "./mockData";
 
 // let restaurants = [...mockRestaurants]; // in-memory store so admin CRUD feels real in the demo
@@ -56,15 +57,64 @@ export async function getVendorMenuById(vendorId = id) {
   }
 }
 
+// A server without the /admin/vendors routes answers 404 with an HTML page,
+// while a missing vendor gives a JSON 404.
+const isRouteMissing = (error) =>
+  error?.response?.status === 404 && typeof error.response.data === "string";
+
 export function getErrorMessage(error) {
   const data = error?.response?.data;
+  if (isRouteMissing(error)) {
+    return "This needs the latest backend update on the server.";
+  }
   return data?.message || data?.msg || error?.message || "Something went wrong";
 }
 
 /** GET /api/admin/vendors?status=&package=&packageActive=&search=&page=&limit= */
 export async function getAdminVendors(params) {
-  const { data } = await axiosClient.get("/admin/vendors", { params });
-  return data;
+  try {
+    const { data } = await axiosClient.get("/admin/vendors", { params });
+    return data;
+  } catch (error) {
+    if (!isRouteMissing(error)) throw error;
+    return getVendorsFromOldBackend(params);
+  }
+}
+
+/** Older servers: GET /api/vendors returns every vendor, so filter and page here. */
+async function getVendorsFromOldBackend({
+  status,
+  package: pkg,
+  packageActive,
+  search,
+  page = 1,
+  limit = 10,
+} = {}) {
+  const { data } = await axiosClient.get("/vendors");
+  const term = (search ?? "").trim().toLowerCase();
+
+  const matches = (data.vendors ?? []).filter((v) => {
+    if (status === "blocked" && !v.isBlocked) return false;
+    if (status && !["all", "blocked"].includes(status)) {
+      if (v.isBlocked || v.verificationStatus !== status) return false;
+    }
+    if (pkg && pkg !== "all" && getPackage(v.package).value !== pkg) return false;
+    if (packageActive && (v.isBlocked || isPackageExpired(v))) return false;
+    return (
+      !term ||
+      [v.businessName, v.businessEmail, v.businessPhone, v.ownerName, v.category].some(
+        (field) => String(field ?? "").toLowerCase().includes(term),
+      )
+    );
+  });
+
+  return {
+    vendors: matches.slice((page - 1) * limit, page * limit),
+    total: matches.length,
+    page,
+    totalPages: Math.ceil(matches.length / limit) || 1,
+    oldBackend: true,
+  };
 }
 
 /** GET /api/admin/vendors/:id -> { vendor, branches } */
