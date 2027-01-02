@@ -10,12 +10,14 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { VariationPicker } from "@/components/promotions/VariationPicker";
+import { currentVariations, getVariationGroups, priceWithVariations } from "@/lib/variations";
 
 export function ComboItemsPickerModal({
   open,
   onOpenChange,
   products = [],
-  selectedItems = [], // [{ product: id, customItemName, quantity, price }]
+  selectedItems = [], // [{ product: id, customItemName, quantity, price, allowedVariations }]
   onConfirm,
 }) {
   const [search, setSearch] = useState("");
@@ -61,6 +63,7 @@ export function ComboItemsPickerModal({
           customItemName: p.name,
           quantity: 1,
           price: Number(p.price) || 0,
+          allowedVariations: [],
         },
       ]);
     }
@@ -76,7 +79,25 @@ export function ComboItemsPickerModal({
     );
   }
 
-  const totalOriginal = draft.reduce(
+  function setVariations(p, allowedVariations) {
+    setDraft((prev) =>
+      prev.map((item) =>
+        item.product === p._id
+          ? { ...item, allowedVariations }
+          : item,
+      ),
+    );
+  }
+
+  // Saved offers can come back without product prices, so price from the product list.
+  const pricedItems = draft.map((item) => {
+    const product = products.find((p) => p._id === item.product);
+    if (!product) return item;
+    const allowedVariations = currentVariations(product, item.allowedVariations);
+    return { ...item, allowedVariations, price: priceWithVariations(product, allowedVariations) };
+  });
+
+  const totalOriginal = pricedItems.reduce(
     (sum, item) => sum + (Number(item.price) || 0) * (item.quantity || 1),
     0,
   );
@@ -113,59 +134,68 @@ export function ComboItemsPickerModal({
                 const selected = isSelected(p._id);
                 const qty = getQty(p._id);
                 return (
-                  <div
-                    key={p._id}
-                    className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm transition-colors ${
-                      selected
-                        ? "border-navy bg-navy/5"
-                        : "border-border hover:bg-secondary/50"
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => toggleProduct(p)}
-                      className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                  <div key={p._id} className="space-y-1.5">
+                    <div
+                      className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm transition-colors ${
+                        selected
+                          ? "border-navy bg-navy/5"
+                          : "border-border hover:bg-secondary/50"
+                      }`}
                     >
-                      <span
-                        className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
-                          selected
-                            ? "border-navy bg-navy text-white"
-                            : "border-input bg-background"
-                        }`}
+                      <button
+                        type="button"
+                        onClick={() => toggleProduct(p)}
+                        className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
                       >
-                        {selected && <Check className="h-3 w-3" />}
-                      </span>
-                      <div className="min-w-0">
-                        <p className="truncate font-medium text-foreground">{p.name}</p>
-                        <p className="truncate text-xs text-muted-foreground">
-                          {[p.category, p.subcategory].filter(Boolean).join(" · ")} · Rs.{" "}
-                          {p.price}
-                        </p>
-                      </div>
-                    </button>
+                        <span
+                          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                            selected
+                              ? "border-navy bg-navy text-white"
+                              : "border-input bg-background"
+                          }`}
+                        >
+                          {selected && <Check className="h-3 w-3" />}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-foreground">{p.name}</p>
+                          <p className="truncate text-xs text-muted-foreground">
+                            {[p.category, p.subcategory].filter(Boolean).join(" · ")} · Rs.{" "}
+                            {p.price}
+                          </p>
+                        </div>
+                      </button>
 
-                    {selected && (
-                      <div className="flex shrink-0 items-center gap-1">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="icon"
-                          className="h-6 w-6"
-                          onClick={() => adjustQty(p._id, -1)}
-                        >
-                          <Minus className="h-3 w-3" />
-                        </Button>
-                        <span className="w-6 text-center text-xs font-semibold">{qty}</span>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="icon"
-                          className="h-6 w-6"
-                          onClick={() => adjustQty(p._id, 1)}
-                        >
-                          <Plus className="h-3 w-3" />
-                        </Button>
-                      </div>
+                      {selected && (
+                        <div className="flex shrink-0 items-center gap-1">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            className="h-6 w-6"
+                            onClick={() => adjustQty(p._id, -1)}
+                          >
+                            <Minus className="h-3 w-3" />
+                          </Button>
+                          <span className="w-6 text-center text-xs font-semibold">{qty}</span>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            className="h-6 w-6"
+                            onClick={() => adjustQty(p._id, 1)}
+                          >
+                            <Plus className="h-3 w-3" />
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                    {selected && getVariationGroups(p).length > 0 && (
+                      <VariationPicker
+                        single
+                        product={p}
+                        value={draft.find((item) => item.product === p._id)?.allowedVariations}
+                        onChange={(chosen) => setVariations(p, chosen)}
+                      />
                     )}
                   </div>
                 );
@@ -191,7 +221,7 @@ export function ComboItemsPickerModal({
             type="button"
             className="bg-navy"
             onClick={() => {
-              onConfirm(draft, totalOriginal);
+              onConfirm(pricedItems, totalOriginal);
               onOpenChange(false);
             }}
           >

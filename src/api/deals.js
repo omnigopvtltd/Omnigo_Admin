@@ -35,6 +35,6 @@ export async function toggleDeal(id) {
 }
 
 export async function deleteDeal(id) {
-  const { data } = await axiosClient.delete(`/deals/${id}`);
+  const { data } = await axiosClient.delete(`/deals/delete/${id}`);
   return data;
 }

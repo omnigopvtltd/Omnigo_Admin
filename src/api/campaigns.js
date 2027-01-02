@@ -35,6 +35,6 @@ export async function toggleCampaign(id) {
 }
 
 export async function deleteCampaign(id) {
-  const { data } = await axiosClient.delete(`/campaigns/${id}`);
+  const { data } = await axiosClient.delete(`/campaigns/delete/${id}`);
   return data;
 }

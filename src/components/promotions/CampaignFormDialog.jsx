@@ -21,6 +21,8 @@ import { useCategories } from "@/hooks/useCategories";
 import { useProducts } from "@/hooks/useProducts";
 import { VendorMultiSelect } from "@/components/promotions/VendorMultiSelect";
 import { ComboItemsPickerModal } from "@/components/promotions/ComboItemsPickerModal";
+import { VariationPicker } from "@/components/promotions/VariationPicker";
+import { currentVariations, priceWithVariations } from "@/lib/variations";
 
 const CAMPAIGN_TYPES = [
   { value: "discount_deal", label: "Discount Campaign" },
@@ -220,6 +222,19 @@ function toFormValues(campaign) {
   };
 }
 
+/** Saved variation choices, keyed by product (BOGO items by role and product). */
+function toVariationChoices(campaign) {
+  const choices = {};
+  const add = (item, prefix = "") => {
+    const id = item?.product?._id || item?.product;
+    if (id) choices[prefix + id] = item.allowedVariations ?? [];
+  };
+  (campaign?.applicableProducts ?? []).forEach((item) => add(item));
+  add(campaign?.applicableProducts?.[0], "buy:");
+  add(campaign?.offerDetails?.freeItemId, "free:");
+  return choices;
+}
+
 export function CampaignFormDialog({
   open,
   onOpenChange,
@@ -235,6 +250,7 @@ export function CampaignFormDialog({
 
   const [comboPickerOpen, setComboPickerOpen] = useState(false);
   const [comboItems, setComboItems] = useState([]);
+  const [variationChoices, setVariationChoices] = useState({});
   const [comboError, setComboError] = useState("");
 
   const {
@@ -255,9 +271,11 @@ export function CampaignFormDialog({
       product: item.product?._id || item.product,
       customItemName: item.customItemName || item.product?.name || "Item",
       quantity: item.quantity || 1,
-      price: item.product?.price || 0,
+      price: priceWithVariations(item.product, item.allowedVariations),
+      allowedVariations: item.allowedVariations ?? [],
     }));
     setComboItems(initialCombo);
+    setVariationChoices(toVariationChoices(campaign));
     setComboError("");
   }, [campaign, open, reset]);
 
@@ -320,15 +338,29 @@ export function CampaignFormDialog({
     return Array.from(map.values());
   }, [vendorProducts, vendorScope, allSystemCategories]);
 
+  const selectedBuyProduct = vendorProducts.find((p) => p._id === watch("bogoBuyProductId"));
+  const selectedFreeProduct = vendorProducts.find((p) => p._id === watch("bogoFreeProductId"));
+  const selectedProducts = vendorProducts.filter((p) => selectedProds.includes(p._id));
+
   function clearVendorDependentSelections() {
     setValue("applicableProducts", []);
     setValue("applicableCategoryNames", []);
     setValue("bogoBuyProductId", "");
     setValue("bogoFreeProductId", "");
     setComboItems([]);
+    setVariationChoices({});
     setValue("comboOriginalPrice", 0);
     setValue("comboDealPrice", 0);
   }
+
+  const renderVariations = (product, key = product?._id) => (
+    <VariationPicker
+      key={key}
+      product={product}
+      value={variationChoices[key]}
+      onChange={(chosen) => setVariationChoices((prev) => ({ ...prev, [key]: chosen }))}
+    />
+  );
 
   function toggleArrayField(fieldName, currentArr, val) {
     const exists = currentArr.includes(val);
@@ -372,6 +404,10 @@ export function CampaignFormDialog({
           product: values.bogoBuyProductId,
           customItemName: buyProduct?.name || "",
           quantity: Number(values.bogoBuyQty) || 1,
+          allowedVariations: currentVariations(
+            buyProduct,
+            variationChoices[`buy:${values.bogoBuyProductId}`],
+          ),
         },
       ];
       offerDetails = {
@@ -383,6 +419,10 @@ export function CampaignFormDialog({
           product: values.bogoFreeProductId,
           customItemName: freeProduct?.name || "",
           quantity: Number(values.bogoGetQty) || 1,
+          allowedVariations: currentVariations(
+            freeProduct,
+            variationChoices[`free:${values.bogoFreeProductId}`],
+          ),
         },
       };
     } else if (isCombo) {
@@ -391,6 +431,7 @@ export function CampaignFormDialog({
         product: item.product,
         customItemName: item.customItemName,
         quantity: item.quantity,
+        allowedVariations: item.allowedVariations ?? [],
       }));
       offerDetails = {
         dealTitle: `Rs. ${values.comboDealPrice} COMBO`,
@@ -400,6 +441,7 @@ export function CampaignFormDialog({
           product: item.product,
           customItemName: item.customItemName,
           quantity: item.quantity,
+          allowedVariations: item.allowedVariations ?? [],
         })),
         comboItems: comboItems.map((item) => item.product),
         originalPrice: Number(values.comboOriginalPrice) || 0,
@@ -412,7 +454,12 @@ export function CampaignFormDialog({
         values.appliesTo === "specific_items"
           ? (values.applicableProducts || []).map((id) => {
               const p = vendorProducts.find((item) => item._id === id);
-              return { product: id, customItemName: p?.name || "", quantity: 1 };
+              return {
+                product: id,
+                customItemName: p?.name || "",
+                quantity: 1,
+                allowedVariations: currentVariations(p, variationChoices[id]),
+              };
             })
           : [];
       offerDetails = {
@@ -600,6 +647,11 @@ export function CampaignFormDialog({
                         {errors.bogoBuyProductId && (
                           <p className="mt-1 text-xs text-destructive">{errors.bogoBuyProductId.message}</p>
                         )}
+                        {selectedBuyProduct && (
+                          <div className="mt-2">
+                            {renderVariations(selectedBuyProduct, `buy:${selectedBuyProduct._id}`)}
+                          </div>
+                        )}
                       </div>
                       <div>
                         <Label className="text-xs">Buy Qty</Label>
@@ -618,6 +670,11 @@ export function CampaignFormDialog({
                         </select>
                         {errors.bogoFreeProductId && (
                           <p className="mt-1 text-xs text-destructive">{errors.bogoFreeProductId.message}</p>
+                        )}
+                        {selectedFreeProduct && (
+                          <div className="mt-2">
+                            {renderVariations(selectedFreeProduct, `free:${selectedFreeProduct._id}`)}
+                          </div>
                         )}
                       </div>
                       <div>
@@ -657,6 +714,8 @@ export function CampaignFormDialog({
                           className="inline-flex items-center gap-1 rounded-md bg-background px-2.5 py-1 text-xs font-medium border border-border"
                         >
                           {item.quantity}× {item.customItemName}
+                          {item.allowedVariations?.length > 0 &&
+                            ` (${item.allowedVariations.map((v) => v.selectedOption).join(", ")})`}
                           <button
                             type="button"
                             onClick={() =>
@@ -810,6 +869,12 @@ export function CampaignFormDialog({
                               </button>
                             );
                           })}
+                        </div>
+                      )}
+                      {selectedProducts.length > 0 && (
+                        <div className="mt-3 space-y-2">
+                          <Label className="block text-xs">Variations this offer applies to</Label>
+                          {selectedProducts.map((p) => renderVariations(p))}
                         </div>
                       )}
                     </div>
